@@ -57,7 +57,7 @@ python run.py your_piano.mp3
 
 ### 月下余音主题
 
-让候车人的抬头和伸手接雪成为画面的焦点。琴键压低待机亮度，击键时在下沿留下短促的暖金与淡蓝微光，尾奏的泛光慢慢收住。人物切换时机和粒子疏密仍随曲子变化。
+琴键触发暖金和淡蓝的粒子，微光随粒子移动，扫过地面、候车亭和人物。夜色随乐句起伏，灯光只在经过的位置变亮。`mood.json` 的 `scene.particle_light_strength` 和 `scene.particle_light_radius` 控制粒子投光的强度和范围。
 
 ```bash
 python run.py your_piano.wav --theme moonlit

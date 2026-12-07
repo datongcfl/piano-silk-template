@@ -262,14 +262,20 @@ t_pose3 = float(MOOD['scene']['pose_cues_sec']['t_pose3'])
 dissolve = max(0.25, float(MOOD['scene']['pose_cues_sec']['dissolve_sec']))
 amb_min = float(MOOD['scene'].get('ambient_min', 0.30))
 amb_max = float(MOOD['scene'].get('ambient_max', 0.96))
-lower_shade = float(MOOD['scene'].get('lower_shade', 0.62))
+lower_shade = np.float32(MOOD['scene'].get('lower_shade', 0.62))
 finale_light = float(MOOD['scene'].get('finale_light', 0.48))
+ambient_scale = np.float32(MOOD['scene'].get('ambient_scale', 1.0))
+fixture_light = np.float32(MOOD['scene'].get('fixture_light', 1.0))
+particle_light_strength = float(MOOD['scene'].get('particle_light_strength', 0.0))
+particle_light_radius = float(MOOD['scene'].get('particle_light_radius', 0.06))
+light_map_size = (max(1, W // 8), max(1, KB_Y // 8))
+light_map_sigma = max(0.5, min(light_map_size) * particle_light_radius)
 lamp_glow_bgr = MOOD['scene'].get('lamp_glow_bgr')
 lamp_glow_color = np.array([0.62, 0.84, 1.0], np.float32)
 if lamp_glow_bgr is not None:
     lamp_glow_color = np.array(lamp_glow_bgr, np.float32) / 255.0
 edge_idle_glow = float(MOOD['keyboard'].get('edge_idle_glow', 0.58))
-bot_dark = 1.0 - lower_shade * np.exp(-dist / 360.0)
+bot_dark = (np.float32(1.0) - lower_shade * np.exp(-dist / np.float32(360.0))).astype(np.float32)
 
 def smooth_blend(a, b, alpha):
     s = float(np.clip(alpha, 0.0, 1.0))
@@ -382,31 +388,31 @@ for f in range(NF):
     RMz = np.sqrt((XX - mx) ** 2 + (YY - my) ** 2)
 
     # ---- Emotional lighting arc (v1.2.0: deeper midnight-silk contrast so stardust ribbons shine!)
-    pr = float(prog_arr[f])
-    # Keep scene serene & deeply moody (0.26 -> 0.48) with rich nocturnal contrast,
-    # while bus stop lamp & moon remain crisp focal pools
-    ambient = (amb_min * 0.72) + 0.18 * (pr ** 1.1) + 0.06 * float(emo_s[f])
-    lamp_pool = np.exp(-(RLz / (240.0 + 130.0 * pr)) ** 2) * (0.44 + 0.24 * float(lamp_s[f]) + 0.14 * pr)
-    moon_pool = np.exp(-(RMz / 210.0) ** 2) * (0.36 + 0.18 * pr)
+    pr = np.float32(prog_arr[f])
+    ambient = np.float32((amb_min * 0.72) + 0.18 * (float(pr) ** 1.1) + 0.06 * float(emo_s[f]))
+    lamp_pool = np.exp(-((RLz / np.float32(240.0 + 130.0 * float(pr))) ** 2), dtype=np.float32) * np.float32(0.44 + 0.24 * float(lamp_s[f]) + 0.14 * float(pr))
+    moon_pool = np.exp(-((RMz / np.float32(210.0)) ** 2), dtype=np.float32) * np.float32(0.36 + 0.18 * float(pr))
 
-    fin = 0.0
+    fin = np.float32(0.0)
     if t > FIN_T:
         ft = t - FIN_T
-        rad = 2200.0 * (1.0 - math.exp(-ft / 0.95))
-        wave = np.clip((rad - RLz) / 560.0, 0.0, 1.0)
-        wave = wave * wave * (3.0 - 2.0 * wave)
-        fin = wave * min(1.0, ft / 0.30) * finale_light
+        rad = np.float32(2200.0 * (1.0 - math.exp(-ft / 0.95)))
+        wave = np.clip((rad - RLz) / np.float32(560.0), np.float32(0.0), np.float32(1.0))
+        wave = wave * wave * (np.float32(3.0) - np.float32(2.0) * wave)
+        fin = wave * np.float32(min(1.0, ft / 0.30) * finale_light)
 
-    light_m = np.clip(ambient + lamp_pool + moon_pool + fin, 0.0, 0.82)
-    # Deeper dark-night gradient across the lower third above the piano (0..520px above keys)
-    # so warm-gold & ice-blue curl-noise stardust ribbons pop like fireflies against midnight!
-    # Slight gamma deepen on the base image for rich nocturnal silk depth
-    base_top = (img ** 1.18) * (light_m * bot_dark[:, None])[:, :, None]
+    light_m = np.clip(
+        ambient * ambient_scale + lamp_pool * fixture_light + moon_pool * fixture_light + fin,
+        np.float32(0.0), np.float32(0.82),
+    ).astype(np.float32)
+    base_top = (img ** np.float32(1.18)) * (light_m * bot_dark[:, None])[:, :, None]
 
     # Subtle warm ceiling-lamp & moon halo
     li = (0.12 + 0.16 * pr + 0.24 * float(lamp_s[f])) + (0.24 * (1.0 - math.exp(-max(0.0, t - FIN_T) / 0.65)) if t > FIN_T else 0.0)
     lamp_glow = (li * (np.exp(-(RLz / 42.0) ** 2) * 0.45 + np.exp(-RLz / 200.0) * 0.18))[:, :, None] * lamp_glow_color
     moon_glow = ((0.10 + 0.14 * pr) * np.exp(-(RMz / 75.0) ** 2))[:, :, None] * np.array([0.75, 0.88, 1.0], np.float32)
+    lamp_glow *= fixture_light
+    moon_glow *= fixture_light
 
     # ---- Render Directional Curl-Noise Stardust Ribbons (with curved multi-step motion trails)
     dust_buf = np.zeros((KB_Y, W, 3), np.float32)
@@ -440,6 +446,17 @@ for f in range(NF):
 
     dust_bloom = cv2.GaussianBlur(dust_buf, (0, 0), 2.0) * 0.90 + cv2.GaussianBlur(dust_buf, (0, 0), 6.5) * 0.55
     dust_layer = dust_buf * 0.72 + dust_bloom
+
+    if particle_light_strength > 0.0 and np.any(alive):
+        # Illuminate the painting with a coarse light map from the same pixels that emit the dust glow.
+        light_map = cv2.resize(dust_buf, light_map_size, interpolation=cv2.INTER_AREA)
+        light_map = cv2.GaussianBlur(light_map, (0, 0), light_map_sigma, borderType=cv2.BORDER_CONSTANT)
+        # The area average dilutes subpixel emitters. Restore their intensity and roll off dense overlaps.
+        light_map *= np.float32(particle_light_strength * 256.0)
+        light_map /= 1.0 + 1.5 * light_map
+        reflected = cv2.resize(light_map, (W, KB_Y), interpolation=cv2.INTER_LINEAR)
+        reflected *= img
+        base_top += reflected
 
     # ---- Dual-layer snow
     snow_layer = np.zeros((KB_Y, W, 3), np.float32)
@@ -480,26 +497,25 @@ for f in range(NF):
     bar_soft = bar_glow / (1.0 + 0.35 * bar_glow)
     top[KB_Y - bar_h:KB_Y] = 1.0 - (1.0 - top[KB_Y - bar_h:KB_Y]) * (1.0 - np.clip(bar_soft, 0.0, 1.0))
 
-    # ---- Render razor-sharp piano keyboard (white layer first, ALL black keys cleanly on top, ZERO muddy blur!)
+    # ---- Render razor-sharp piano keyboard (unified clean press glow on keys; color distinction lives ABOVE in edge bar & stardust!)
     kb = kb_white_base.copy()
+    KEY_PRESS_WHITE = np.array([0.96, 0.98, 1.00], np.float32)  # crisp unified moonlight-ivory glow
+    KEY_PRESS_BLACK = np.array([0.78, 0.86, 0.94], np.float32)  # crisp unified cool-silver highlight
 
-    # 1. White keys (crisp clean color & luminance, zero smudge onto neighbors)
+    # 1. White keys (unified luminous white-ivory highlight, zero mismatched yellow/blue patches on keys)
     for p in whites:
         v = act.get(p, 0.0)
         if v > 0.01:
             x0, x1 = int(keyx[p][0]) + 1, max(int(keyx[p][0]) + 2, int(keyx[p][1]) - 1)
-            c_k = col_of_pitch(p)
             amt = min(1.0, v * 1.15)
-            # Clean jewel-like vertical gradient on pressed white key
-            lum_g = np.linspace(1.06, 0.92, KB_H, dtype=np.float32)[:, None, None]
-            pressed_col = np.clip((c_k * 0.82 + 0.22) * lum_g, 0.0, 1.0)
+            lum_g = np.linspace(1.02, 0.92, KB_H, dtype=np.float32)[:, None, None]
+            pressed_col = np.clip(KEY_PRESS_WHITE * lum_g, 0.0, 1.0)
             kb[:, x0:x1] = kb[:, x0:x1] * (1.0 - amt * 0.95) + pressed_col * (amt * 0.98)
 
-    # 2. ALL black keys drawn cleanly ON TOP with 1px crisp dark border (never bleached by adjacent lit white keys!)
+    # 2. ALL black keys drawn cleanly ON TOP with 1px crisp dark border
     for p in black_keys_list:
         x0, x1 = max(0, int(keyx[p][0])), min(W, int(keyx[p][1]))
         v = act.get(p, 0.0)
-        # 1px subtle outer shadow around black key for crisp separation
         if x0 > 0:
             kb[:BH + 1, x0 - 1:x0] *= 0.55
         if x1 < W:
@@ -508,10 +524,9 @@ for f in range(NF):
             kb[BH:BH + 2, x0:x1] *= 0.60
 
         if v > 0.01:
-            c_k = col_of_pitch(p)
             amt = min(1.0, v * 1.15)
             lum_b = np.linspace(1.02, 0.72, BH, dtype=np.float32)[:, None, None]
-            pressed_b = np.clip((c_k * 0.88 + 0.14) * lum_b, 0.0, 1.0)
+            pressed_b = np.clip(KEY_PRESS_BLACK * lum_b, 0.0, 1.0)
             base_b = np.array([0.95, 0.95, 0.98], np.float32) * b_grad
             kb[:BH, x0:x1] = base_b * (1.0 - amt * 0.92) + pressed_b * (amt * 0.96)
         else:

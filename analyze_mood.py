@@ -231,18 +231,21 @@ def analyze(notes_path, theme="silk"):
     }
     if theme == "moonlit":
         mood["scene"].update({
-            "ambient_min": mood["scene"]["ambient_min"] + 0.035,
-            "lower_shade": 0.47,
-            "finale_light": 0.18,
-            "lamp_glow_bgr": [112, 185, 255],
+            "ambient_scale": 0.64,
+            "fixture_light": 0.56,
+            "lower_shade": 0.68,
+            "finale_light": 0.08,
+            "particle_light_strength": 0.31,
+            "particle_light_radius": 0.046,
         })
         mood["particles"]["curl_stardust"].update({
-            "spawn_per_note": round(spawn_per_note * 0.50),
-            "emit_frames": 3,
+            "spawn_per_note": round(spawn_per_note * 0.83),
+            "emit_frames": 5,
             "lifespan_sec": round(lifespan * 0.95, 2),
-            "curl_strength": round(curl_strength * 0.50, 1),
-            "upward_speed": round(upward_speed * 0.72, 1),
-            "trail_weights": [1.0, 0.50, 0.22, 0.08],
+            "curl_strength": round(curl_strength * 0.85, 1),
+            "upward_speed": round(upward_speed * 0.89, 1),
+            "glow_intensity": round(float(1.02 + 0.25 * arousal), 2),
+            "trail_weights": [1.0, 0.67, 0.43, 0.25, 0.12, 0.05],
         })
         mood["particles"]["snow"].update({"far_count": 88, "near_count": 12})
         mood["keyboard"].update({
