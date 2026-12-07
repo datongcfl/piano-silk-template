@@ -372,27 +372,22 @@ for f in range(NF):
     RMz = np.sqrt((XX - mx) ** 2 + (YY - my) ** 2)
 
     # ---- Emotional lighting arc (v1.2.0: deeper midnight-silk contrast so stardust ribbons shine!)
-    pr = float(prog_arr[f])
-    # Keep scene serene & deeply moody (0.26 -> 0.48) with rich nocturnal contrast,
-    # while bus stop lamp & moon remain crisp focal pools
-    ambient = (amb_min * 0.72) + 0.18 * (pr ** 1.1) + 0.06 * float(emo_s[f])
-    lamp_pool = np.exp(-(RLz / (240.0 + 130.0 * pr)) ** 2) * (0.44 + 0.24 * float(lamp_s[f]) + 0.14 * pr)
-    moon_pool = np.exp(-(RMz / 210.0) ** 2) * (0.36 + 0.18 * pr)
+    pr = np.float32(prog_arr[f])
+    ambient = np.float32((amb_min * 0.72) + 0.18 * (float(pr) ** 1.1) + 0.06 * float(emo_s[f]))
+    lamp_pool = np.exp(-((RLz / np.float32(240.0 + 130.0 * float(pr))) ** 2), dtype=np.float32) * np.float32(0.44 + 0.24 * float(lamp_s[f]) + 0.14 * float(pr))
+    moon_pool = np.exp(-((RMz / np.float32(210.0)) ** 2), dtype=np.float32) * np.float32(0.36 + 0.18 * float(pr))
 
-    fin = 0.0
+    fin = np.float32(0.0)
     if t > FIN_T:
         ft = t - FIN_T
-        rad = 2200.0 * (1.0 - math.exp(-ft / 0.95))
-        wave = np.clip((rad - RLz) / 560.0, 0.0, 1.0)
-        wave = wave * wave * (3.0 - 2.0 * wave)
-        fin = wave * min(1.0, ft / 0.30) * 0.48
+        rad = np.float32(2200.0 * (1.0 - math.exp(-ft / 0.95)))
+        wave = np.clip((rad - RLz) / np.float32(560.0), np.float32(0.0), np.float32(1.0))
+        wave = wave * wave * (np.float32(3.0) - np.float32(2.0) * wave)
+        fin = wave * np.float32(min(1.0, ft / 0.30) * 0.48)
 
-    light_m = np.clip(ambient + lamp_pool + moon_pool + fin, 0.0, 0.82)
-    # Deeper dark-night gradient across the lower third above the piano (0..520px above keys)
-    # so warm-gold & ice-blue curl-noise stardust ribbons pop like fireflies against midnight!
-    bot_dark = 1.0 - 0.62 * np.exp(-dist / 360.0)
-    # Slight gamma deepen on the base image for rich nocturnal silk depth
-    base_top = (img ** 1.18) * (light_m * bot_dark[:, None])[:, :, None]
+    light_m = np.clip(ambient + lamp_pool + moon_pool + fin, np.float32(0.0), np.float32(0.82)).astype(np.float32)
+    bot_dark = (np.float32(1.0) - np.float32(0.62) * np.exp(-dist / np.float32(360.0))).astype(np.float32)
+    base_top = (img ** np.float32(1.18)) * (light_m * bot_dark[:, None])[:, :, None]
 
     # Subtle warm ceiling-lamp & moon halo
     li = (0.12 + 0.16 * pr + 0.24 * float(lamp_s[f])) + (0.24 * (1.0 - math.exp(-max(0.0, t - FIN_T) / 0.65)) if t > FIN_T else 0.0)
