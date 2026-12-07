@@ -1,0 +1,14 @@
+# Ignore all user audio, rendered videos, and generated intermediate files
+*.mp3
+*.m4a
+*.wav
+*.flac
+*.ogg
+*.mp4
+notes.json
+mood.json
+list.txt
+/preview_*.jpg
+__pycache__/
+*.pyc
+.DS_Store
