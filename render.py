@@ -134,6 +134,7 @@ edge_grad[~left_m] = C_MID * (1.0 - t_r) + C_RIGHT * t_r
 # Build serene moonlit ivory-slate piano base (lower resting brightness so pressed keys pop unmistakably)
 kb_base = np.full((KB_H, W, 3), 0.28, np.float32)  # crisp gap lines between white keys
 w_grad = np.linspace(0.54, 0.68, KB_H, dtype=np.float32)[:, None, None]
+w_grad *= float(MOOD['keyboard'].get('resting_brightness', 1.0))
 w_grad[:16] *= np.linspace(0.80, 1.0, 16, dtype=np.float32)[:, None, None]  # subtle top bevel shadow
 w_grad[KB_H - 12:] *= np.linspace(1.0, 0.86, 12, dtype=np.float32)[:, None, None]
 for p in whites:
@@ -223,7 +224,8 @@ cd_cfg = MOOD['particles']['curl_stardust']
 sn_cfg = MOOD['particles']['snow']
 
 MAX_P = 8000
-TRAIL_LEN = 7
+trail_weights = cd_cfg.get('trail_weights', [1.0, 0.72, 0.52, 0.36, 0.24, 0.14, 0.08])
+TRAIL_LEN = len(trail_weights)
 px = np.zeros(MAX_P, np.float32)
 py = np.zeros(MAX_P, np.float32)
 pvx = np.zeros(MAX_P, np.float32)
@@ -238,10 +240,10 @@ p_head = 0
 
 # Group note spawns by frame index for crisp ribbon clusters
 note_frame_map = {}
-for idx_n, n in enumerate(notes):
+emit_frames = int(cd_cfg.get('emit_frames', 6))
+for n in notes:
     f_on = int(round(n[0] * FPS))
-    # Spawn coherent ribbon burst across first 6 frames of each note so particles trail like silk!
-    for df in range(6):
+    for df in range(emit_frames):
         note_frame_map.setdefault(f_on + df, []).append((n, df))
 
 # Dual-layer snow
@@ -266,6 +268,14 @@ t_pose3 = float(MOOD['scene']['pose_cues_sec']['t_pose3'])
 dissolve = max(0.25, float(MOOD['scene']['pose_cues_sec']['dissolve_sec']))
 amb_min = float(MOOD['scene'].get('ambient_min', 0.30))
 amb_max = float(MOOD['scene'].get('ambient_max', 0.96))
+lower_shade = float(MOOD['scene'].get('lower_shade', 0.62))
+finale_light = float(MOOD['scene'].get('finale_light', 0.48))
+lamp_glow_bgr = MOOD['scene'].get('lamp_glow_bgr')
+lamp_glow_color = np.array([0.62, 0.84, 1.0], np.float32)
+if lamp_glow_bgr is not None:
+    lamp_glow_color = np.array(lamp_glow_bgr, np.float32) / 255.0
+edge_idle_glow = float(MOOD['keyboard'].get('edge_idle_glow', 0.58))
+bot_dark = 1.0 - lower_shade * np.exp(-dist / 360.0)
 
 def smooth_blend(a, b, alpha):
     s = float(np.clip(alpha, 0.0, 1.0))
@@ -391,18 +401,17 @@ for f in range(NF):
         rad = 2200.0 * (1.0 - math.exp(-ft / 0.95))
         wave = np.clip((rad - RLz) / 560.0, 0.0, 1.0)
         wave = wave * wave * (3.0 - 2.0 * wave)
-        fin = wave * min(1.0, ft / 0.30) * 0.48
+        fin = wave * min(1.0, ft / 0.30) * finale_light
 
     light_m = np.clip(ambient + lamp_pool + moon_pool + fin, 0.0, 0.82)
     # Deeper dark-night gradient across the lower third above the piano (0..520px above keys)
     # so warm-gold & ice-blue curl-noise stardust ribbons pop like fireflies against midnight!
-    bot_dark = 1.0 - 0.62 * np.exp(-dist / 360.0)
     # Slight gamma deepen on the base image for rich nocturnal silk depth
     base_top = (img ** 1.18) * (light_m * bot_dark[:, None])[:, :, None]
 
     # Subtle warm ceiling-lamp & moon halo
     li = (0.12 + 0.16 * pr + 0.24 * float(lamp_s[f])) + (0.24 * (1.0 - math.exp(-max(0.0, t - FIN_T) / 0.65)) if t > FIN_T else 0.0)
-    lamp_glow = (li * (np.exp(-(RLz / 42.0) ** 2) * 0.45 + np.exp(-RLz / 200.0) * 0.18))[:, :, None] * np.array([0.62, 0.84, 1.0], np.float32)
+    lamp_glow = (li * (np.exp(-(RLz / 42.0) ** 2) * 0.45 + np.exp(-RLz / 200.0) * 0.18))[:, :, None] * lamp_glow_color
     moon_glow = ((0.10 + 0.14 * pr) * np.exp(-(RMz / 75.0) ** 2))[:, :, None] * np.array([0.75, 0.88, 1.0], np.float32)
 
     # ---- Render Directional Curl-Noise Stardust Ribbons (with curved multi-step motion trails)
@@ -413,11 +422,9 @@ for f in range(NF):
         base_fc = pcol[alive] * fade[:, None]
 
         # Draw curved filament trail across TRAIL_LEN historical points + interpolated midpoints
-        trail_weights = [1.0, 0.72, 0.52, 0.36, 0.24, 0.14, 0.08]
         tx_all = trail_x[:, alive]
         ty_all = trail_y[:, alive]
-        for step_i in range(TRAIL_LEN):
-            tw = trail_weights[step_i]
+        for step_i, tw in enumerate(trail_weights):
             xs_t = tx_all[step_i]
             ys_t = ty_all[step_i]
             inb = (xs_t >= 2) & (xs_t < W - 2) & (ys_t >= 2) & (ys_t < KB_Y - 2)
@@ -467,8 +474,8 @@ for f in range(NF):
             edge_boost += strength_k * np.exp(-((xs - kc(p_k)) / 26.0) ** 2)
 
     # ---- Iconic warm-gold -> white -> ice-blue glowing neon bar right above keyboard
-    # Restrained idle glow (0.58) surging brightly (up to 2.3) directly above struck keys
-    bar_boost = (0.58 + np.clip(edge_boost, 0.0, 1.8) * 1.15)[None, :, None]
+    # Keep the seam subdued between notes and brighten it locally over struck keys.
+    bar_boost = (edge_idle_glow + np.clip(edge_boost, 0.0, 1.8) * 1.15)[None, :, None]
     bar_rgb = edge_grad[None, :, :]
     bar_glow = (bar_core_v * 1.40 + bar_mid_v * 0.72 + bar_wide_v * 0.30) * bar_rgb * bar_boost
 

@@ -7,15 +7,18 @@ Reads a notes.json file and generates mood.json to drive piano-silk-template vis
 - Automatic musical phrase boundary detection for 3-pose character emotion cues
 
 Usage:
-    python analyze_mood.py [notes.json] [mood.json]
+    python analyze_mood.py [notes.json] [mood.json] [--theme silk|moonlit]
 """
-import json, os, sys
+import argparse
+import json
+import os
 import numpy as np
 
 # Krumhansl-Kessler tonal pitch-class profiles (C, C#, D, ..., B)
 KK_MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], dtype=np.float64)
 KK_MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17], dtype=np.float64)
 NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+THEMES = ("silk", "moonlit")
 
 
 def detect_key_mode(notes):
@@ -91,7 +94,7 @@ def detect_phrase_cues(notes, fin_t):
     return snap(t_pose2), snap(t_pose3)
 
 
-def analyze(notes_path):
+def analyze(notes_path, theme="silk"):
     J = json.load(open(notes_path, encoding="utf-8"))
     notes = sorted(J["notes"], key=lambda n: n[0])
     dur = float(J["DUR"])
@@ -226,14 +229,44 @@ def analyze(notes_path):
             },
         },
     }
+    if theme == "moonlit":
+        mood["scene"].update({
+            "ambient_min": mood["scene"]["ambient_min"] + 0.035,
+            "lower_shade": 0.47,
+            "finale_light": 0.18,
+            "lamp_glow_bgr": [112, 185, 255],
+        })
+        mood["particles"]["curl_stardust"].update({
+            "spawn_per_note": round(spawn_per_note * 0.50),
+            "emit_frames": 3,
+            "lifespan_sec": round(lifespan * 0.95, 2),
+            "curl_strength": round(curl_strength * 0.50, 1),
+            "upward_speed": round(upward_speed * 0.72, 1),
+            "trail_weights": [1.0, 0.50, 0.22, 0.08],
+        })
+        mood["particles"]["snow"].update({"far_count": 88, "near_count": 12})
+        mood["keyboard"].update({
+            "height_ratio": 0.123,
+            "resting_brightness": 0.74,
+            "edge_idle_glow": 0.28,
+            "palette_bgr": {
+                "left_warm": [72, 174 + round(15 * warm_shift), 255],
+                "mid_ivory": [151, 216, 255],
+                "right_cool": [238, 179 + round(18 * warm_shift), 118],
+            },
+        })
     return mood
 
 
 if __name__ == "__main__":
     D = os.path.dirname(os.path.abspath(__file__))
-    in_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(D, "notes.json")
-    out_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(D, "mood.json")
-    mood = analyze(in_path)
+    parser = argparse.ArgumentParser(description="Analyze piano notes and build a visual mood.")
+    parser.add_argument("notes", nargs="?", default=os.path.join(D, "notes.json"))
+    parser.add_argument("output", nargs="?", default=os.path.join(D, "mood.json"))
+    parser.add_argument("--theme", choices=THEMES, default="silk")
+    args = parser.parse_args()
+    in_path, out_path = args.notes, args.output
+    mood = analyze(in_path, args.theme)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(mood, f, ensure_ascii=False, indent=2)
     ma = mood["music_analysis"]

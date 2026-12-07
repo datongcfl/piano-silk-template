@@ -147,11 +147,11 @@ def transcribe_piano(audio_path, out_json_path):
 
         for b, val_mag in picked:
             s_t = float(times[of])
-            e_f = of + 3
             max_f = min(C_lin.shape[1] - 1, of + int(2.6 * sr / hop))
+            e_f = min(of + 3, max_f)
             while e_f < max_f and C_lin[b, e_f] > val_mag * 0.28:
                 e_f += 1
-            e_t = max(s_t + 0.14, float(times[e_f]))
+            e_t = min(dur, max(s_t + 0.14, float(times[e_f])))
             midi_p = int(b + 21)
             vel = float(np.clip(0.28 + 0.68 * (val_mag ** 0.55), 0.25, 0.95))
             notes.append([round(s_t, 4), round(e_t, 4), midi_p, round(vel, 3)])
