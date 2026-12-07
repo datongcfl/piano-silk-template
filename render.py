@@ -135,6 +135,7 @@ edge_grad[~left_m] = C_MID * (1.0 - t_r) + C_RIGHT * t_r
 # so pressed white keys NEVER wash out or bleed over adjacent black keys!)
 kb_white_base = np.full((KB_H, W, 3), 0.24, np.float32)  # crisp key separator gaps
 w_grad = np.linspace(0.56, 0.70, KB_H, dtype=np.float32)[:, None, None]
+w_grad *= float(MOOD['keyboard'].get('resting_brightness', 1.0))
 w_grad[:12] *= np.linspace(0.84, 1.0, 12, dtype=np.float32)[:, None, None]
 w_grad[KB_H - 10:] *= np.linspace(1.0, 0.88, 10, dtype=np.float32)[:, None, None]
 for p in whites:
@@ -217,7 +218,8 @@ cd_cfg = MOOD['particles']['curl_stardust']
 sn_cfg = MOOD['particles']['snow']
 
 MAX_P = 8000
-TRAIL_LEN = 7
+trail_weights = cd_cfg.get('trail_weights', [1.0, 0.72, 0.52, 0.36, 0.24, 0.14, 0.08])
+TRAIL_LEN = len(trail_weights)
 px = np.zeros(MAX_P, np.float32)
 py = np.zeros(MAX_P, np.float32)
 pvx = np.zeros(MAX_P, np.float32)
@@ -232,10 +234,10 @@ p_head = 0
 
 # Group note spawns by frame index for crisp ribbon clusters
 note_frame_map = {}
-for idx_n, n in enumerate(notes):
+emit_frames = int(cd_cfg.get('emit_frames', 6))
+for n in notes:
     f_on = int(round(n[0] * FPS))
-    # Spawn coherent ribbon burst across first 6 frames of each note so particles trail like silk!
-    for df in range(6):
+    for df in range(emit_frames):
         note_frame_map.setdefault(f_on + df, []).append((n, df))
 
 # Dual-layer snow
@@ -260,6 +262,20 @@ t_pose3 = float(MOOD['scene']['pose_cues_sec']['t_pose3'])
 dissolve = max(0.25, float(MOOD['scene']['pose_cues_sec']['dissolve_sec']))
 amb_min = float(MOOD['scene'].get('ambient_min', 0.30))
 amb_max = float(MOOD['scene'].get('ambient_max', 0.96))
+lower_shade = np.float32(MOOD['scene'].get('lower_shade', 0.62))
+finale_light = float(MOOD['scene'].get('finale_light', 0.48))
+ambient_scale = np.float32(MOOD['scene'].get('ambient_scale', 1.0))
+fixture_light = np.float32(MOOD['scene'].get('fixture_light', 1.0))
+particle_light_strength = float(MOOD['scene'].get('particle_light_strength', 0.0))
+particle_light_radius = float(MOOD['scene'].get('particle_light_radius', 0.06))
+light_map_size = (max(1, W // 8), max(1, KB_Y // 8))
+light_map_sigma = max(0.5, min(light_map_size) * particle_light_radius)
+lamp_glow_bgr = MOOD['scene'].get('lamp_glow_bgr')
+lamp_glow_color = np.array([0.62, 0.84, 1.0], np.float32)
+if lamp_glow_bgr is not None:
+    lamp_glow_color = np.array(lamp_glow_bgr, np.float32) / 255.0
+edge_idle_glow = float(MOOD['keyboard'].get('edge_idle_glow', 0.58))
+bot_dark = (np.float32(1.0) - lower_shade * np.exp(-dist / np.float32(360.0))).astype(np.float32)
 
 def smooth_blend(a, b, alpha):
     s = float(np.clip(alpha, 0.0, 1.0))
@@ -383,16 +399,20 @@ for f in range(NF):
         rad = np.float32(2200.0 * (1.0 - math.exp(-ft / 0.95)))
         wave = np.clip((rad - RLz) / np.float32(560.0), np.float32(0.0), np.float32(1.0))
         wave = wave * wave * (np.float32(3.0) - np.float32(2.0) * wave)
-        fin = wave * np.float32(min(1.0, ft / 0.30) * 0.48)
+        fin = wave * np.float32(min(1.0, ft / 0.30) * finale_light)
 
-    light_m = np.clip(ambient + lamp_pool + moon_pool + fin, np.float32(0.0), np.float32(0.82)).astype(np.float32)
-    bot_dark = (np.float32(1.0) - np.float32(0.62) * np.exp(-dist / np.float32(360.0))).astype(np.float32)
+    light_m = np.clip(
+        ambient * ambient_scale + lamp_pool * fixture_light + moon_pool * fixture_light + fin,
+        np.float32(0.0), np.float32(0.82),
+    ).astype(np.float32)
     base_top = (img ** np.float32(1.18)) * (light_m * bot_dark[:, None])[:, :, None]
 
     # Subtle warm ceiling-lamp & moon halo
     li = (0.12 + 0.16 * pr + 0.24 * float(lamp_s[f])) + (0.24 * (1.0 - math.exp(-max(0.0, t - FIN_T) / 0.65)) if t > FIN_T else 0.0)
-    lamp_glow = (li * (np.exp(-(RLz / 42.0) ** 2) * 0.45 + np.exp(-RLz / 200.0) * 0.18))[:, :, None] * np.array([0.62, 0.84, 1.0], np.float32)
+    lamp_glow = (li * (np.exp(-(RLz / 42.0) ** 2) * 0.45 + np.exp(-RLz / 200.0) * 0.18))[:, :, None] * lamp_glow_color
     moon_glow = ((0.10 + 0.14 * pr) * np.exp(-(RMz / 75.0) ** 2))[:, :, None] * np.array([0.75, 0.88, 1.0], np.float32)
+    lamp_glow *= fixture_light
+    moon_glow *= fixture_light
 
     # ---- Render Directional Curl-Noise Stardust Ribbons (with curved multi-step motion trails)
     dust_buf = np.zeros((KB_Y, W, 3), np.float32)
@@ -402,11 +422,9 @@ for f in range(NF):
         base_fc = pcol[alive] * fade[:, None]
 
         # Draw curved filament trail across TRAIL_LEN historical points + interpolated midpoints
-        trail_weights = [1.0, 0.72, 0.52, 0.36, 0.24, 0.14, 0.08]
         tx_all = trail_x[:, alive]
         ty_all = trail_y[:, alive]
-        for step_i in range(TRAIL_LEN):
-            tw = trail_weights[step_i]
+        for step_i, tw in enumerate(trail_weights):
             xs_t = tx_all[step_i]
             ys_t = ty_all[step_i]
             inb = (xs_t >= 2) & (xs_t < W - 2) & (ys_t >= 2) & (ys_t < KB_Y - 2)
@@ -428,6 +446,17 @@ for f in range(NF):
 
     dust_bloom = cv2.GaussianBlur(dust_buf, (0, 0), 2.0) * 0.90 + cv2.GaussianBlur(dust_buf, (0, 0), 6.5) * 0.55
     dust_layer = dust_buf * 0.72 + dust_bloom
+
+    if particle_light_strength > 0.0 and np.any(alive):
+        # Illuminate the painting with a coarse light map from the same pixels that emit the dust glow.
+        light_map = cv2.resize(dust_buf, light_map_size, interpolation=cv2.INTER_AREA)
+        light_map = cv2.GaussianBlur(light_map, (0, 0), light_map_sigma, borderType=cv2.BORDER_CONSTANT)
+        # The area average dilutes subpixel emitters. Restore their intensity and roll off dense overlaps.
+        light_map *= np.float32(particle_light_strength * 256.0)
+        light_map /= 1.0 + 1.5 * light_map
+        reflected = cv2.resize(light_map, (W, KB_Y), interpolation=cv2.INTER_LINEAR)
+        reflected *= img
+        base_top += reflected
 
     # ---- Dual-layer snow
     snow_layer = np.zeros((KB_Y, W, 3), np.float32)
@@ -456,8 +485,8 @@ for f in range(NF):
             edge_boost += strength_k * np.exp(-((xs - kc(p_k)) / 26.0) ** 2)
 
     # ---- Iconic warm-gold -> white -> ice-blue glowing neon bar right above keyboard
-    # Restrained idle glow (0.58) surging brightly (up to 2.3) directly above struck keys
-    bar_boost = (0.58 + np.clip(edge_boost, 0.0, 1.8) * 1.15)[None, :, None]
+    # Keep the seam subdued between notes and brighten it locally over struck keys.
+    bar_boost = (edge_idle_glow + np.clip(edge_boost, 0.0, 1.8) * 1.15)[None, :, None]
     bar_rgb = edge_grad[None, :, :]
     bar_glow = (bar_core_v * 1.40 + bar_mid_v * 0.72 + bar_wide_v * 0.30) * bar_rgb * bar_boost
 

@@ -3,9 +3,12 @@
 用法:
     python run.py your_piano.mp3          (默认 4 进程，自动扒谱 + 情绪分析)
     python run.py your_piano.m4a 6        (指定 6 进程)
+    python run.py your_piano.wav --theme moonlit  (使用「月下余音」)
     python run.py                         (如目录已有 seg.m4a，直接运行)
 """
+import argparse
 import json, os, shutil, subprocess, sys, time
+from analyze_mood import THEMES
 
 
 def find_ffmpeg():
@@ -30,7 +33,11 @@ os.chdir(D)
 
 audio_arg = None
 workers = min(4, os.cpu_count() or 4)
-for arg in sys.argv[1:]:
+parser = argparse.ArgumentParser(description="Render a piano recording as a video.")
+parser.add_argument("inputs", nargs="*", metavar="audio_or_workers")
+parser.add_argument("--theme", choices=THEMES)
+args = parser.parse_intermixed_args()
+for arg in args.inputs:
     if arg.isdigit():
         workers = int(arg)
     else:
@@ -42,8 +49,6 @@ if audio_arg:
     audio_path = audio_arg
     print(f"[1/4] 自动扒谱: {os.path.basename(audio_path)} -> notes.json")
     subprocess.check_call([sys.executable, "transcribe.py", audio_path, "notes.json"])
-    print("[2/4] 自动情绪分析: notes.json -> mood.json")
-    subprocess.check_call([sys.executable, "analyze_mood.py", "notes.json", "mood.json"])
 else:
     audio_path = os.path.join(D, "seg.m4a")
     if not os.path.isfile(audio_path):
@@ -51,9 +56,13 @@ else:
     if not os.path.isfile("notes.json"):
         print("[1/4] 自动扒谱: seg.m4a -> notes.json")
         subprocess.check_call([sys.executable, "transcribe.py", audio_path, "notes.json"])
-    if not os.path.isfile("mood.json"):
-        print("[2/4] 自动情绪分析: notes.json -> mood.json")
-        subprocess.check_call([sys.executable, "analyze_mood.py", "notes.json", "mood.json"])
+
+if audio_arg or args.theme or not os.path.isfile("mood.json"):
+    print("[2/4] 自动情绪分析: notes.json -> mood.json")
+    mood_command = [sys.executable, "analyze_mood.py", "notes.json", "mood.json"]
+    if args.theme:
+        mood_command.extend(["--theme", args.theme])
+    subprocess.check_call(mood_command)
 
 NF = int(json.load(open("notes.json", encoding="utf-8"))["DUR"] * 60)
 step = -(-NF // workers)

@@ -55,6 +55,24 @@ python run.py your_piano.mp3
 
 > 想切换 **16:9 横屏（YouTube / B站海外版）**：在 `mood.json` 的 `scene` 中将 `"resolution"` 改为 `[1920, 1080]` 并替换横屏底图即可。
 
+### 月下余音主题
+
+琴键触发暖金和淡蓝的粒子，微光随粒子移动，扫过地面、候车亭和人物。夜色随乐句起伏，灯光只在经过的位置变亮。`mood.json` 的 `scene.particle_light_strength` 和 `scene.particle_light_radius` 控制粒子投光的强度和范围。
+
+```bash
+python run.py your_piano.wav --theme moonlit
+```
+
+也可以用公版演示音符，在同一帧比较原版与新主题。`--theme silk` 选择原版，也是新生成 `mood.json` 时的默认主题。
+
+```bash
+python make_demo_notes.py
+python analyze_mood.py --theme silk
+python render.py preview_silk -p 420 1140
+python analyze_mood.py --theme moonlit
+python render.py preview_moonlit -p 420 1140
+```
+
 ---
 
 ## 欢迎一起玩（人 + AI Agent 共创计划）
