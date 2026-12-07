@@ -131,24 +131,18 @@ t_r = ((ux[~left_m] - 0.5) / 0.5)[:, None]
 edge_grad[left_m] = C_LEFT * (1.0 - t_l) + C_MID * t_l
 edge_grad[~left_m] = C_MID * (1.0 - t_r) + C_RIGHT * t_r
 
-# Build serene moonlit ivory-slate piano base (lower resting brightness so pressed keys pop unmistakably)
-kb_base = np.full((KB_H, W, 3), 0.28, np.float32)  # crisp gap lines between white keys
-w_grad = np.linspace(0.54, 0.68, KB_H, dtype=np.float32)[:, None, None]
-w_grad[:16] *= np.linspace(0.80, 1.0, 16, dtype=np.float32)[:, None, None]  # subtle top bevel shadow
-w_grad[KB_H - 12:] *= np.linspace(1.0, 0.86, 12, dtype=np.float32)[:, None, None]
+# Build crisp white-key base ONLY (black keys are composited cleanly ON TOP after white-key highlights
+# so pressed white keys NEVER wash out or bleed over adjacent black keys!)
+kb_white_base = np.full((KB_H, W, 3), 0.24, np.float32)  # crisp key separator gaps
+w_grad = np.linspace(0.56, 0.70, KB_H, dtype=np.float32)[:, None, None]
+w_grad[:12] *= np.linspace(0.84, 1.0, 12, dtype=np.float32)[:, None, None]
+w_grad[KB_H - 10:] *= np.linspace(1.0, 0.88, 10, dtype=np.float32)[:, None, None]
 for p in whites:
     x0, x1 = int(keyx[p][0]) + 1, max(int(keyx[p][0]) + 2, int(keyx[p][1]) - 1)
-    kb_base[:, x0:x1] = np.array([0.92, 0.94, 0.97], np.float32) * w_grad
+    kb_white_base[:, x0:x1] = np.array([0.93, 0.95, 0.97], np.float32) * w_grad
 
-# Black keys with crisp specular highlight
-b_grad = np.linspace(0.10, 0.04, BH, dtype=np.float32)[:, None, None]
-for p in range(LO, HI + 1):
-    if keyx[p][2]:
-        x0, x1 = max(0, int(keyx[p][0])), min(W, int(keyx[p][1]))
-        kb_base[:BH, x0:x1] = np.array([0.95, 0.95, 0.98], np.float32) * b_grad
-        if x1 - x0 >= 6:
-            kb_base[3:BH - 10, x0 + 2:x0 + 4] = 0.20   # left bevel sheen
-            kb_base[BH - 11:BH - 7, x0 + 2:x1 - 2] = 0.16  # bottom lip sheen
+b_grad = np.linspace(0.11, 0.04, BH, dtype=np.float32)[:, None, None]
+black_keys_list = [p for p in range(LO, HI + 1) if keyx[p][2]]
 
 # ---- 3. Music envelopes & ADSR
 def adsr(n, t):
@@ -479,43 +473,48 @@ for f in range(NF):
     bar_soft = bar_glow / (1.0 + 0.35 * bar_glow)
     top[KB_Y - bar_h:KB_Y] = 1.0 - (1.0 - top[KB_Y - bar_h:KB_Y]) * (1.0 - np.clip(bar_soft, 0.0, 1.0))
 
-    # ---- Render moonlit ivory piano keyboard with unmistakable luminous key presses
-    kb = kb_base.copy()
-    # Subtle downward bloom from the neon edge bar onto the top 24px of the keys
-    kb_top_glow = np.exp(-np.arange(24, dtype=np.float32) / 8.0)[:, None, None] * bar_rgb * (0.35 * bar_boost)
-    kb[:24] = 1.0 - (1.0 - kb[:24]) * (1.0 - np.clip(kb_top_glow, 0.0, 0.75))
+    # ---- Render razor-sharp piano keyboard (white layer first, ALL black keys cleanly on top, ZERO muddy blur!)
+    kb = kb_white_base.copy()
 
-    kglow_kb = np.zeros((KB_H, W, 3), np.float32)
+    # 1. White keys (crisp clean color & luminance, zero smudge onto neighbors)
     for p in whites:
         v = act.get(p, 0.0)
         if v > 0.01:
             x0, x1 = int(keyx[p][0]) + 1, max(int(keyx[p][0]) + 2, int(keyx[p][1]) - 1)
             c_k = col_of_pitch(p)
             amt = min(1.0, v * 1.15)
-            # Luminous top-to-bottom glow on pressed white key (high contrast against 0.54..0.68 resting keys)
-            lum_g = np.linspace(1.12, 0.88, KB_H, dtype=np.float32)[:, None, None]
-            pressed_col = np.clip((c_k * 0.78 + 0.28) * lum_g, 0.0, 1.0)
-            kb[:, x0:x1] = kb[:, x0:x1] * (1.0 - amt * 0.92) + pressed_col * (amt * 0.98)
-            kglow_kb[:, x0:x1] += c_k * (amt * 0.45)
+            # Clean jewel-like vertical gradient on pressed white key
+            lum_g = np.linspace(1.06, 0.92, KB_H, dtype=np.float32)[:, None, None]
+            pressed_col = np.clip((c_k * 0.82 + 0.22) * lum_g, 0.0, 1.0)
+            kb[:, x0:x1] = kb[:, x0:x1] * (1.0 - amt * 0.95) + pressed_col * (amt * 0.98)
 
-    for p in range(LO, HI + 1):
-        if keyx[p][2]:
-            v = act.get(p, 0.0)
-            if v > 0.01:
-                x0, x1 = max(0, int(keyx[p][0])), min(W, int(keyx[p][1]))
-                c_k = col_of_pitch(p)
-                amt = min(1.0, v * 1.15)
-                lum_b = np.linspace(1.05, 0.75, BH, dtype=np.float32)[:, None, None]
-                pressed_b = np.clip((c_k * 0.85 + 0.18) * lum_b, 0.0, 1.0)
-                kb[:BH, x0:x1] = kb[:BH, x0:x1] * (1.0 - amt * 0.90) + pressed_b * (amt * 0.95)
-                kglow_kb[:BH, x0:x1] += c_k * (amt * 0.50)
+    # 2. ALL black keys drawn cleanly ON TOP with 1px crisp dark border (never bleached by adjacent lit white keys!)
+    for p in black_keys_list:
+        x0, x1 = max(0, int(keyx[p][0])), min(W, int(keyx[p][1]))
+        v = act.get(p, 0.0)
+        # 1px subtle outer shadow around black key for crisp separation
+        if x0 > 0:
+            kb[:BH + 1, x0 - 1:x0] *= 0.55
+        if x1 < W:
+            kb[:BH + 1, x1:x1 + 1] *= 0.55
+        if BH < KB_H:
+            kb[BH:BH + 2, x0:x1] *= 0.60
 
-    # Soft light spill from lit keys onto neighboring key edges
-    kb_spill = cv2.GaussianBlur(kglow_kb, (0, 0), 12.0) * 0.38
-    kb = 1.0 - (1.0 - np.clip(kb, 0.0, 1.0)) * (1.0 - np.clip(kb_spill, 0.0, 0.65))
+        if v > 0.01:
+            c_k = col_of_pitch(p)
+            amt = min(1.0, v * 1.15)
+            lum_b = np.linspace(1.02, 0.72, BH, dtype=np.float32)[:, None, None]
+            pressed_b = np.clip((c_k * 0.88 + 0.14) * lum_b, 0.0, 1.0)
+            base_b = np.array([0.95, 0.95, 0.98], np.float32) * b_grad
+            kb[:BH, x0:x1] = base_b * (1.0 - amt * 0.92) + pressed_b * (amt * 0.96)
+        else:
+            kb[:BH, x0:x1] = np.array([0.95, 0.95, 0.98], np.float32) * b_grad
+            if x1 - x0 >= 6:
+                kb[3:BH - 10, x0 + 2:x0 + 4] = 0.20
+                kb[BH - 11:BH - 7, x0 + 2:x1 - 2] = 0.16
 
-    # Crisp 2px bright core line right at the seam between scene and piano
-    kb[:2] = np.clip(kb[:2] * 0.25 + edge_grad[None, :, :] * np.clip(bar_boost, 0.65, 1.45), 0.0, 1.0)
+    # Crisp 2px bright neon seam line right at the top edge (cleanly separated from keys)
+    kb[:2] = np.clip(edge_grad[None, :, :] * np.clip(bar_boost, 0.65, 1.35), 0.0, 1.0)
 
     frame = np.empty((H, W, 3), np.float32)
     frame[:KB_Y] = top
