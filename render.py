@@ -468,26 +468,25 @@ for f in range(NF):
     bar_soft = bar_glow / (1.0 + 0.35 * bar_glow)
     top[KB_Y - bar_h:KB_Y] = 1.0 - (1.0 - top[KB_Y - bar_h:KB_Y]) * (1.0 - np.clip(bar_soft, 0.0, 1.0))
 
-    # ---- Render razor-sharp piano keyboard (white layer first, ALL black keys cleanly on top, ZERO muddy blur!)
+    # ---- Render razor-sharp piano keyboard (unified clean press glow on keys; color distinction lives ABOVE in edge bar & stardust!)
     kb = kb_white_base.copy()
+    KEY_PRESS_WHITE = np.array([0.96, 0.98, 1.00], np.float32)  # crisp unified moonlight-ivory glow
+    KEY_PRESS_BLACK = np.array([0.78, 0.86, 0.94], np.float32)  # crisp unified cool-silver highlight
 
-    # 1. White keys (crisp clean color & luminance, zero smudge onto neighbors)
+    # 1. White keys (unified luminous white-ivory highlight, zero mismatched yellow/blue patches on keys)
     for p in whites:
         v = act.get(p, 0.0)
         if v > 0.01:
             x0, x1 = int(keyx[p][0]) + 1, max(int(keyx[p][0]) + 2, int(keyx[p][1]) - 1)
-            c_k = col_of_pitch(p)
             amt = min(1.0, v * 1.15)
-            # Clean jewel-like vertical gradient on pressed white key
-            lum_g = np.linspace(1.06, 0.92, KB_H, dtype=np.float32)[:, None, None]
-            pressed_col = np.clip((c_k * 0.82 + 0.22) * lum_g, 0.0, 1.0)
+            lum_g = np.linspace(1.02, 0.92, KB_H, dtype=np.float32)[:, None, None]
+            pressed_col = np.clip(KEY_PRESS_WHITE * lum_g, 0.0, 1.0)
             kb[:, x0:x1] = kb[:, x0:x1] * (1.0 - amt * 0.95) + pressed_col * (amt * 0.98)
 
-    # 2. ALL black keys drawn cleanly ON TOP with 1px crisp dark border (never bleached by adjacent lit white keys!)
+    # 2. ALL black keys drawn cleanly ON TOP with 1px crisp dark border
     for p in black_keys_list:
         x0, x1 = max(0, int(keyx[p][0])), min(W, int(keyx[p][1]))
         v = act.get(p, 0.0)
-        # 1px subtle outer shadow around black key for crisp separation
         if x0 > 0:
             kb[:BH + 1, x0 - 1:x0] *= 0.55
         if x1 < W:
@@ -496,10 +495,9 @@ for f in range(NF):
             kb[BH:BH + 2, x0:x1] *= 0.60
 
         if v > 0.01:
-            c_k = col_of_pitch(p)
             amt = min(1.0, v * 1.15)
             lum_b = np.linspace(1.02, 0.72, BH, dtype=np.float32)[:, None, None]
-            pressed_b = np.clip((c_k * 0.88 + 0.14) * lum_b, 0.0, 1.0)
+            pressed_b = np.clip(KEY_PRESS_BLACK * lum_b, 0.0, 1.0)
             base_b = np.array([0.95, 0.95, 0.98], np.float32) * b_grad
             kb[:BH, x0:x1] = base_b * (1.0 - amt * 0.92) + pressed_b * (amt * 0.96)
         else:
